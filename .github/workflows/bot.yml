@@ -2,16 +2,26 @@ name: Chai Misskey Bot
 
 on:
   schedule:
-    # 15分ごとに実行（GitHub Actionsの仕様上、数分の遅延が発生する場合があります）
+    # 15分ごとに自動実行（UTC基準ですが15分おきなので日本時間でも毎時 00, 15, 30, 45分頃に動きます）
     - cron: '*/15 * * * *'
-  workflow_dispatch: # 手動実行ボタンを有効化
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch: # 手動実行ボタン
 
 permissions:
   contents: read
 
+concurrency:
+  group: chai-bot-execution
+  cancel-in-progress: false
+
 jobs:
   run-bot:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
