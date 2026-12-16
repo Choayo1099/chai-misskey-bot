@@ -206,17 +206,16 @@ def main():
     replied_ids = get_replied_note_ids(my_user_id)
     process_mentions(my_user_id, replied_ids)
 
-    # 3. 通常投稿（15分おき実行を想定し、約25%の確率＝平均1時間に1回ホームへ投稿）
-    if random.random() < 0.25:
-        post_text = generate_normal_post()
-        api_post(
-            "notes/create",
-            {
-                "text": post_text,
-                "visibility": "home",
-            },
-        )
-        print(f"Posted normal note (home): {post_text}")
+    # 3. 通常投稿（実行ごとに必ず1回ホームへ投稿する）
+    post_text = generate_normal_post()
+    api_post(
+        "notes/create",
+        {
+            "text": post_text,
+            "visibility": "home",
+        },
+    )
+    print(f"Posted normal note (home): {post_text}")
 
 
 if __name__ == "__main__":
