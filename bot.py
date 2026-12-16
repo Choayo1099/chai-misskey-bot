@@ -108,7 +108,7 @@ def generate_reply_and_reaction(text: str) -> tuple[str, str | None]:
 
 
 def process_mentions(my_user_id: str, replied_ids: set):
-    """未返信のメンションを取得して返信・リアクションする"""
+    """未返信のメンションを取得してホーム範囲で返信・リアクションする"""
     mentions = api_post(
         "notes/mentions",
         {
@@ -129,19 +129,20 @@ def process_mentions(my_user_id: str, replied_ids: set):
         clean_text = re.sub(r"@[a-zA-Z0-9_.-]+(?:@[a-zA-Z0-9_.-]+)?", "", raw_text).strip()
 
         reply_body, reaction_emoji = generate_reply_and_reaction(clean_text)
-        visibility = note.get("visibility", "public")
 
-        # 返信を送信
+        # ダイレクト(specified)以外はすべてホーム(home)で返信する
+        reply_visibility = "specified" if note.get("visibility") == "specified" else "home"
+
         api_post(
             "notes/create",
             {
                 "text": reply_body,
                 "replyId": note_id,
-                "visibility": visibility,
+                "visibility": reply_visibility,
             },
         )
         replied_ids.add(note_id)
-        print(f"Replied to {note_id}: {reply_body}")
+        print(f"Replied to {note_id} ({reply_visibility}): {reply_body}")
 
         # 対象機能かつ未リアクション（myReactionが空）の場合のみリアクションを押す
         if reaction_emoji and not note.get("myReaction"):
@@ -205,7 +206,7 @@ def main():
     replied_ids = get_replied_note_ids(my_user_id)
     process_mentions(my_user_id, replied_ids)
 
-    # 3. 通常投稿（15分おき実行を想定し、約25%の確率＝平均1時間に1回投稿）
+    # 3. 通常投稿（15分おき実行を想定し、約25%の確率＝平均1時間に1回ホームへ投稿）
     if random.random() < 0.25:
         post_text = generate_normal_post()
         api_post(
@@ -215,10 +216,8 @@ def main():
                 "visibility": "home",
             },
         )
-        print(f"Posted normal note: {post_text}")
+        print(f"Posted normal note (home): {post_text}")
 
 
 if __name__ == "__main__":
     main()
-
-
