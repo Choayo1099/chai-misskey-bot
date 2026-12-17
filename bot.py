@@ -103,6 +103,7 @@ def generate_reply_and_reaction(text: str) -> tuple[str, str]:
         "ん？呼んだか？オレに何か用かよ！🐾",
         "おっ、どうした？ひやしすきーのパトロール中だったんだぞ！",
         "なんだなんだ？遊びたいのか？相手してやってもいいぞ！",
+        "そうなのかあ？ふーん",
     ]
     return random.choice(default_choices), "🐾"
 
