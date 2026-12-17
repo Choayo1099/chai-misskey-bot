@@ -2,13 +2,13 @@ name: Chai Misskey Bot
 
 on:
   schedule:
-    # 15分ごとに自動実行（UTC基準ですが15分おきなので日本時間でも毎時 00, 15, 30, 45分頃に動きます）
-    - cron: '*/15 * * * *'
+    # 毎時 5分, 20分, 35分, 50分 に自動実行（00分・15分よりGitHubの混雑を避けやすく安定します）
+    - cron: '5,20,35,50 * * * *'
   push:
     branches:
       - main
       - master
-  workflow_dispatch: # 手動実行ボタン
+  workflow_dispatch:
 
 permissions:
   contents: read
