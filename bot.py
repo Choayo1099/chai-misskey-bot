@@ -3,6 +3,15 @@ import random
 import re
 import requests
 
+# セリフ集ファイル（lines.py）からリストを読み込む
+from lines import (
+    DEFAULT_REPLIES,
+    KAWAII_REPLIES,
+    MOFUMOFU_REPLIES,
+    STATIC_POSTS,
+    WORD_TEMPLATES,
+)
+
 INSTANCE_URL = "https://hiyashi.net"
 TOKEN = os.environ.get("MISSKEY_TOKEN")
 
@@ -31,7 +40,7 @@ def get_replied_note_ids(my_user_id: str) -> set:
         {
             "userId": my_user_id,
             "limit": 100,
-            "withReplies": True,  # Misskey APIの正しいパラメータ名に修正
+            "withReplies": True,
         },
     )
     replied_ids = set()
@@ -80,32 +89,14 @@ def generate_reply_and_reaction(text: str) -> tuple[str, str]:
     """メンション内容に応じた返信テキストと、処理済み印のリアクション絵文字を返す"""
     # 機能1: もふもふ
     if "もふもふ" in text:
-        choices = [
-            "しょうがないなぁ、特別にもふもふさせてやるよ！ほら、襟巻き毛のツヤが違うだろ？🐾",
-            "うわっ、いきなり触るなよな！…まぁ、お前ならちょっとくらい撫でてもいいけどさ。",
-            "ふふん、オレのもふもふは最高だろ？減るもんじゃないし、好きなだけもふっていいぞ！",
-            "今は毛づくろいしたばっかりなんだから、あんまり乱すなよな〜！…でも、悪くないな。",
-        ]
-        return random.choice(choices), "😗"
+        return random.choice(MOFUMOFU_REPLIES), "😗"
 
     # 機能2: かわいいね
     if "かわいい" in text or "可愛い" in text:
-        choices = [
-            "か、かわいいって言うな！オレはかっこいいんだぞ！！",
-            "はぁ！？誰がかわいいだ！…べ、別に嬉しくなんかないからな！",
-            "なっ…急にそういうこと言うなよ！顔が赤くなるだろ…！",
-            "ふふん、やっとオレの魅力に気づいたか？…って、だからかっこいいって言えよな！",
-        ]
-        return random.choice(choices), "😗"
+        return random.choice(KAWAII_REPLIES), "😗"
 
     # その他のメンション（処理済み印として肉球リアクション）
-    default_choices = [
-        "ん？呼んだか？オレに何か用かよ！🐾",
-        "おっ、どうした？ひやしすきーのパトロール中だったんだぞ！",
-        "なんだなんだ？遊びたいのか？相手してやってもいいぞ！",
-        "そうなのかあ？ふーん",
-    ]
-    return random.choice(default_choices), "🐾"
+    return random.choice(DEFAULT_REPLIES), "🐾"
 
 
 def process_mentions(my_user_id: str, replied_ids: set):
@@ -181,25 +172,12 @@ def generate_normal_post() -> str:
 
             if words:
                 word = random.choice(words)
-                templates = [
-                    f"「{word}」ってなんだ？なんか美味いものか？",
-                    f"さっきみんなが「{word}」って言ってたな。オレも気になるぞ！",
-                    f"ふふん、「{word}」のことならオレに任せろ！…たぶん！",
-                    f"今日のひやしすきーは「{word}」が流行ってるのか？",
-                    f"「{word}」…名前がなんか強そうだな！",
-                ]
-                return random.choice(templates)
+                template = random.choice(WORD_TEMPLATES)
+                return template.format(word=word)
         except Exception as e:
             print(f"TL取得スキップ: {e}")
 
-    static_posts = [
-        "ふあぁ〜…今日も襟巻きのもふもふ具合が完璧だな！🐾",
-        "おーい、みんなちゃんと休憩してるか？無理しすぎるなよな！",
-        "このピンクのケープ、動きやすくてお気に入りなんだよな〜！",
-        "ひやしすきーのパトロール異常なし！…ちょっとお腹空いたかも。",
-        "肉球の手入れは毎日欠かさないんだぞ。ぷにぷにだろ？🐾",
-    ]
-    return random.choice(static_posts)
+    return random.choice(STATIC_POSTS)
 
 
 def main():
