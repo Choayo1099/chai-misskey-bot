@@ -25,13 +25,13 @@ def api_post(endpoint: str, payload: dict = None) -> dict | list:
 
 
 def get_replied_note_ids(my_user_id: str) -> set:
-    """直近100件の自分のノートから返信済みIDを取得して二重返信を防ぐ"""
+    """直近100件の自分のノート（返信含む）から返信済みIDを取得して二重返信を防ぐ"""
     notes = api_post(
         "users/notes",
         {
             "userId": my_user_id,
             "limit": 100,
-            "includeReplies": True,
+            "withReplies": True,  # Misskey APIの正しいパラメータ名に修正
         },
     )
     replied_ids = set()
@@ -76,8 +76,8 @@ def auto_follow_back(my_user_id: str):
         print(f"自動フォロバ処理スキップ: {e}")
 
 
-def generate_reply_and_reaction(text: str) -> tuple[str, str | None]:
-    """メンション内容に応じた返信テキストと、押すリアクション絵文字を返す"""
+def generate_reply_and_reaction(text: str) -> tuple[str, str]:
+    """メンション内容に応じた返信テキストと、処理済み印のリアクション絵文字を返す"""
     # 機能1: もふもふ
     if "もふもふ" in text:
         choices = [
@@ -98,13 +98,13 @@ def generate_reply_and_reaction(text: str) -> tuple[str, str | None]:
         ]
         return random.choice(choices), "😗"
 
-    # その他のメンション（リアクションなし）
+    # その他のメンション（処理済み印として肉球リアクション）
     default_choices = [
         "ん？呼んだか？オレに何か用かよ！🐾",
         "おっ、どうした？ひやしすきーのパトロール中だったんだぞ！",
         "なんだなんだ？遊びたいのか？相手してやってもいいぞ！",
     ]
-    return random.choice(default_choices), None
+    return random.choice(default_choices), "🐾"
 
 
 def process_mentions(my_user_id: str, replied_ids: set):
@@ -122,7 +122,13 @@ def process_mentions(my_user_id: str, replied_ids: set):
 
         if not note_id or user.get("id") == my_user_id or user.get("isBot"):
             continue
+
+        # 二重返信防止①: 直近100件の返信履歴にIDがあればスキップ
         if note_id in replied_ids:
+            continue
+
+        # 二重返信防止②: 既に自分がリアクション済み（myReactionあり）ならスキップ
+        if note.get("myReaction"):
             continue
 
         raw_text = note.get("text") or ""
@@ -133,6 +139,20 @@ def process_mentions(my_user_id: str, replied_ids: set):
         # ダイレクト(specified)以外はすべてホーム(home)で返信する
         reply_visibility = "specified" if note.get("visibility") == "specified" else "home"
 
+        # 先にリアクションを押して処理済み印をつける（二重実行防止）
+        try:
+            api_post(
+                "notes/reactions/create",
+                {
+                    "noteId": note_id,
+                    "reaction": reaction_emoji,
+                },
+            )
+        except Exception as e:
+            print(f"リアクション送信スキップ ({note_id}): {e}")
+            continue
+
+        # 返信を送信
         api_post(
             "notes/create",
             {
@@ -143,20 +163,6 @@ def process_mentions(my_user_id: str, replied_ids: set):
         )
         replied_ids.add(note_id)
         print(f"Replied to {note_id} ({reply_visibility}): {reply_body}")
-
-        # 対象機能かつ未リアクション（myReactionが空）の場合のみリアクションを押す
-        if reaction_emoji and not note.get("myReaction"):
-            try:
-                api_post(
-                    "notes/reactions/create",
-                    {
-                        "noteId": note_id,
-                        "reaction": reaction_emoji,
-                    },
-                )
-                print(f"Reacted to {note_id} with {reaction_emoji}")
-            except Exception as e:
-                print(f"リアクション送信スキップ: {e}")
 
 
 def generate_normal_post() -> str:
