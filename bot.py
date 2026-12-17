@@ -1,207 +1,42 @@
-import os
-import random
-import re
-import requests
+name: Chai Misskey Bot
 
-# セリフ集ファイル（lines.py）からリストを読み込む
-from lines import (
-    DEFAULT_REPLIES,
-    KAWAII_REPLIES,
-    MOFUMOFU_REPLIES,
-    STATIC_POSTS,
-    WORD_TEMPLATES,
-)
+on:
+  schedule:
+    # 毎時 5分, 20分, 35分, 50分 に自動実行（00分・15分よりGitHubの混雑を避けやすく安定します）
+    - cron: '5,20,35,50 * * * *'
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
 
-INSTANCE_URL = "https://hiyashi.net"
-TOKEN = os.environ.get("MISSKEY_TOKEN")
+permissions:
+  contents: read
 
-if not TOKEN:
-    raise ValueError("環境変数 MISSKEY_TOKEN が設定されていません。")
+concurrency:
+  group: chai-bot-execution
+  cancel-in-progress: false
 
-HEADERS = {
-    "Content-Type": "application/json",
-    "Authorization": f"Bearer {TOKEN}",
-}
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
 
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
 
-def api_post(endpoint: str, payload: dict = None) -> dict | list:
-    if payload is None:
-        payload = {}
-    url = f"{INSTANCE_URL}/api/{endpoint}"
-    res = requests.post(url, json=payload, headers=HEADERS, timeout=15)
-    res.raise_for_status()
-    return res.json() if res.text else {}
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
 
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests
 
-def get_replied_note_ids(my_user_id: str) -> set:
-    """直近100件の自分のノート（返信含む）から返信済みIDを取得して二重返信を防ぐ"""
-    notes = api_post(
-        "users/notes",
-        {
-            "userId": my_user_id,
-            "limit": 100,
-            "withReplies": True,
-        },
-    )
-    replied_ids = set()
-    for note in notes:
-        if note.get("replyId"):
-            replied_ids.add(note["replyId"])
-    return replied_ids
-
-
-def auto_follow_back(my_user_id: str):
-    """未フォローのフォロワーを自動的にフォローバックする"""
-    try:
-        followers = api_post("users/followers", {"userId": my_user_id, "limit": 50})
-        following = api_post("users/following", {"userId": my_user_id, "limit": 100})
-
-        following_ids = {
-            item["followee"]["id"]
-            for item in following
-            if item.get("followee") and item["followee"].get("id")
-        }
-
-        for item in followers:
-            follower = item.get("follower")
-            if not follower:
-                continue
-
-            target_id = follower.get("id")
-            if (
-                not target_id
-                or target_id == my_user_id
-                or follower.get("isBot")
-                or target_id in following_ids
-                or follower.get("isFollowing")
-                or follower.get("hasPendingFollowRequestFromYou")
-            ):
-                continue
-
-            api_post("following/create", {"userId": target_id})
-            following_ids.add(target_id)
-            print(f"Followed back: {follower.get('username')} ({target_id})")
-    except Exception as e:
-        print(f"自動フォロバ処理スキップ: {e}")
-
-
-def generate_reply_and_reaction(text: str) -> tuple[str, str]:
-    """メンション内容に応じた返信テキストと、処理済み印のリアクション絵文字を返す"""
-    # 機能1: もふもふ
-    if "もふもふ" in text:
-        return random.choice(MOFUMOFU_REPLIES), "😗"
-
-    # 機能2: かわいいね
-    if "かわいい" in text or "可愛い" in text:
-        return random.choice(KAWAII_REPLIES), "😗"
-
-    # その他のメンション（処理済み印として肉球リアクション）
-    return random.choice(DEFAULT_REPLIES), "🐾"
-
-
-def process_mentions(my_user_id: str, replied_ids: set):
-    """未返信のメンションを取得してホーム範囲で返信・リアクションする"""
-    mentions = api_post(
-        "notes/mentions",
-        {
-            "limit": 20,
-        },
-    )
-
-    for note in reversed(mentions):
-        note_id = note.get("id")
-        user = note.get("user", {})
-
-        if not note_id or user.get("id") == my_user_id or user.get("isBot"):
-            continue
-
-        # 二重返信防止①: 直近100件の返信履歴にIDがあればスキップ
-        if note_id in replied_ids:
-            continue
-
-        # 二重返信防止②: 既に自分がリアクション済み（myReactionあり）ならスキップ
-        if note.get("myReaction"):
-            continue
-
-        raw_text = note.get("text") or ""
-        clean_text = re.sub(r"@[a-zA-Z0-9_.-]+(?:@[a-zA-Z0-9_.-]+)?", "", raw_text).strip()
-
-        reply_body, reaction_emoji = generate_reply_and_reaction(clean_text)
-
-        # ダイレクト(specified)以外はすべてホーム(home)で返信する
-        reply_visibility = "specified" if note.get("visibility") == "specified" else "home"
-
-        # 先にリアクションを押して処理済み印をつける（二重実行防止）
-        try:
-            api_post(
-                "notes/reactions/create",
-                {
-                    "noteId": note_id,
-                    "reaction": reaction_emoji,
-                },
-            )
-        except Exception as e:
-            print(f"リアクション送信スキップ ({note_id}): {e}")
-            continue
-
-        # 返信を送信
-        api_post(
-            "notes/create",
-            {
-                "text": reply_body,
-                "replyId": note_id,
-                "visibility": reply_visibility,
-            },
-        )
-        replied_ids.add(note_id)
-        print(f"Replied to {note_id} ({reply_visibility}): {reply_body}")
-
-
-def generate_normal_post() -> str:
-    """藍ちゃん風の単語拾い＋チャイちゃんの日常つぶやきを生成"""
-    if random.random() < 0.7:
-        try:
-            tl_notes = api_post("notes/local-timeline", {"limit": 30})
-            words = []
-            for n in tl_notes:
-                if n.get("user", {}).get("isBot") or not n.get("text"):
-                    continue
-                t = re.sub(r"https?://\S+|@[a-zA-Z0-9_.-]+|:[a-zA-Z0-9_]+:", "", n["text"])
-                found = re.findall(r"[ァ-ヶー]{3,10}|[一-龠]{2,6}", t)
-                words.extend(found)
-
-            if words:
-                word = random.choice(words)
-                template = random.choice(WORD_TEMPLATES)
-                return template.format(word=word)
-        except Exception as e:
-            print(f"TL取得スキップ: {e}")
-
-    return random.choice(STATIC_POSTS)
-
-
-def main():
-    me = api_post("i")
-    my_user_id = me["id"]
-
-    # 1. 自動フォローバック処理
-    auto_follow_back(my_user_id)
-
-    # 2. 直近100件の返信履歴を取得してメンションに返信・リアクション
-    replied_ids = get_replied_note_ids(my_user_id)
-    process_mentions(my_user_id, replied_ids)
-
-    # 3. 通常投稿（実行ごとに必ず1回ホームへ投稿する）
-    post_text = generate_normal_post()
-    api_post(
-        "notes/create",
-        {
-            "text": post_text,
-            "visibility": "home",
-        },
-    )
-    print(f"Posted normal note (home): {post_text}")
-
-
-if __name__ == "__main__":
-    main()
+      - name: Run Chai Bot
+        env:
+          MISSKEY_TOKEN: ${{ secrets.MISSKEY_TOKEN }}
+        run: python bot.py
